@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Fuga Turbo Mundial</title>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { 
+            font-family: 'Press Start 2P', cursive; 
+            margin: 0; 
+            padding: 0; 
+            overflow: hidden; 
+            background: #000;
+            user-select: none;
+            touch-action: none;
+        }
+        canvas { display: block; image-rendering: pixelated; }
+        .hud-shadow { text-shadow: 2px 2px 0px #000; }
+    </style>
+</head>
+<body>
+
+    <div id="hud" class="absolute top-4 left-4 right-4 z-10 pointer-events-none hidden">
+        <div class="bg-black/60 p-3 rounded-xl border-2 border-white/20 flex items-center gap-3 text-white text-[10px]">
+            <span id="country-flag" class="text-3xl">🇧🇷</span>
+            <div class="flex flex-col">
+                <span>PAÍS: <span id="country-name">BRASIL</span></span>
+                <span class="text-yellow-400 mt-1 text-[8px]">NÍVEL: <span id="level-num">1</span></span>
+            </div>
+        </div>
+    </div>
+
+    <div id="start-screen" class="absolute inset-0 bg-black/95 z-50 flex flex-col items-center justify-center text-center p-8">
+        <h1 class="text-yellow-400 text-2xl mb-8">FUGA MUNDIAL</h1>
+        <div class="bg-white/5 p-6 rounded-2xl border-2 border-white/20 mb-8">
+             <div id="start-flag" class="text-7xl mb-4">🇧🇷</div>
+             <div class="text-white text-[10px]">DESTINO: <span id="start-name">BRASIL</span></div>
+        </div>
+        <button id="start-btn" class="bg-green-600 border-b-[8px] border-green-900 px-10 py-5 text-white rounded-xl active:translate-y-2 active:border-b-0">
+            INICIAR
+        </button>
+    </div>
+
+    <div id="win-screen" class="absolute inset-0 bg-black/95 z-50 flex flex-col items-center justify-center text-center p-8 hidden">
+        <h2 class="text-green-400 text-xl mb-8">DESTINO ALCANÇADO!</h2>
+        <div class="text-7xl animate-bounce mb-12">✈️</div>
+        <button id="next-btn" class="bg-yellow-500 border-b-[8px] border-yellow-800 px-10 py-5 text-black font-bold rounded-xl active:translate-y-2 active:border-b-0">
+            PRÓXIMO PAÍS
+        </button>
+    </div>
+
+    <div class="absolute bottom-10 left-10 w-28 h-28 bg-white/10 border-4 border-white/30 rounded-full flex items-center justify-center pointer-events-none">
+        <div id="joystick-knob" class="w-14 h-14 bg-white rounded-full shadow-lg transition-transform duration-75"></div>
+    </div>
+    <div class="absolute bottom-10 right-10 w-28 h-28 bg-red-600/50 border-4 border-white/60 rounded-full flex flex-col items-center justify-center text-white text-[10px] pointer-events-none">
+        <div class="mb-1">UP</div>
+        <span>PULAR</span>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        const countries = [
+            { n: "BRASIL", f: "🇧🇷", c: "#2e7d32" },
+            { n: "ARGENTINA", f: "🇦🇷", c: "#74ACDF" },
+            { n: "ALEMANHA", f: "🇩🇪", c: "#333333" },
+            { n: "JAPÃO", f: "🇯🇵", c: "#f5f5f5" },
+            { n: "EUA", f: "🇺🇸", c: "#3C3B6E" },
+            { n: "FRANÇA", f: "🇫🇷", c: "#0055A4" },
+            { n: "ITÁLIA", f: "🇮🇹", c: "#008C45" },
+            { n: "PORTUGAL", f: "🇵🇹", c: "#d32f2f" },
+            { n: "URUGUAI", f: "🇺🇾", c: "#01579b" }
+        ];
+
+        let gameState = {
+            countryIdx: 0,
+            level: 1,
+            enemySpeed: 7.8,
+            isRunning: false
+        };
+
+        const engine = {
+            cameraX: 0,
+            worldWidth: 8500,
+            player: { x: 400, y: 0, w: 42, h: 64, vx: 0, vy: 0, speed: 11.5, jump: -23, gravity: 1.3, grounded: false, anim: 0 },
+            enemy: { x: -400 },
+            obstacles: [],
+            bulls: [],
+            moveInput: 0
+        };
+
+        function initLevel() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            engine.player.x = 400;
+            engine.player.y = canvas.height - 200;
+            engine.enemy.x = -500;
+            engine.cameraX = 0;
+            engine.obstacles = [];
+            engine.bulls = [];
+
+            // Gerar Obstáculos
+            for(let i=2000; i < engine.worldWidth - 1500; i += 1000) {
+                let type = Math.random() > 0.5 ? 'CAIXA' : 'BANCA';
+                engine.obstacles.push({
+                    x: i,
+                    y: canvas.height - (type === 'CAIXA' ? 110 : 165),
+                    w: type === 'CAIXA' ? 60 : 140,
+                    h: type === 'CAIXA' ? 60 : 105,
+                    type
+                });
+            }
+
+            // Gerar Touros
+            for(let i=3500; i < engine.worldWidth; i += 4000) {
+                engine.bulls.push({ x: i, y: canvas.height - 125, w: 120, h: 70, active: false });
+            }
+
+            // Atualizar UI
+            const c = countries[gameState.countryIdx];
+            document.getElementById('country-flag').innerText = c.f;
+            document.getElementById('country-name').innerText = c.n;
+            document.getElementById('level-num').innerText = gameState.level;
+        }
+
+        function drawNinja(x, y, anim, input) {
+            ctx.save();
+            ctx.translate(x + 21, y + 32);
+            if (Math.abs(input) > 0.1) ctx.rotate(input * 0.45);
+            ctx.fillStyle = "#1a237e";
+            let s = Math.sin(anim * 0.6) * 24;
+            ctx.fillRect(-14, 18 + s, 14, 18); 
+            ctx.fillRect(4, 18 - s, 14, 18);
+            ctx.fillStyle = "#FFDBAC";
+            if(Math.abs(input) > 0.3) ctx.fillRect(-40, -2, 35, 10);
+            ctx.fillStyle = "#2196F3";
+            ctx.fillRect(-20, -15, 40, 42);
+            ctx.fillStyle = "#FFDBAC"; 
+            ctx.fillRect(-16, -48, 32, 32);
+            ctx.fillStyle = "red"; 
+            ctx.fillRect(-16, -42, 32, 10);
+            ctx.fillStyle = "black"; 
+            ctx.fillRect(10, -34, 6, 6);
+            ctx.restore();
+        }
+
+        function update() {
+            if (!gameState.isRunning) return;
+
+            const country = countries[gameState.countryIdx];
+            engine.player.vx = engine.moveInput * engine.player.speed;
+            engine.player.x += engine.player.vx;
+            engine.player.vy += engine.player.gravity;
+            engine.player.y += engine.player.vy;
+
+            const groundY = canvas.height - 60;
+            if (engine.player.y + engine.player.h > groundY) {
+                engine.player.y = groundY - engine.player.h;
+                engine.player.vy = 0;
+                engine.player.grounded = true;
+            }
+
+            engine.cameraX = engine.player.x - window.innerWidth * 0.3;
+            engine.enemy.x += gameState.enemySpeed;
+
+            // Colisão Inimigo
+            if (engine.enemy.x + 60 > engine.player.x) {
+                alert("O INIMIGO TE PEGOU!");
+                initLevel();
+            }
+
+            // Colisão Touros
+            engine.bulls.forEach(b => {
+                if (engine.player.x > b.x - 1000) b.active = true;
+                if (b.active) b.x -= 24;
+                if (engine.player.x < b.x + b.w && engine.player.x + engine.player.w > b.x && engine.player.y + engine.player.h > b.y) {
+                    alert("O TOURO TE ATROPELOU!");
+                    initLevel();
+                }
+            });
+
+            // Colisão Obstáculos
+            engine.obstacles.forEach(o => {
+                if (engine.player.x < o.x + o.w && engine.player.x + engine.player.w > o.x && 
+                    engine.player.y < o.y + o.h && engine.player.y + engine.player.h > o.y) {
+                    if (engine.player.vy > 0 && engine.player.y + engine.player.h < o.y + 35) {
+                        engine.player.y = o.y - engine.player.h;
+                        engine.player.vy = 0;
+                        engine.player.grounded = true;
+                    } else {
+                        engine.player.x = o.x - engine.player.w;
+                    }
+                }
+            });
+
+            // Vitória
+            if (engine.player.x > engine.worldWidth - 800) {
+                gameState.isRunning = false;
+                document.getElementById('win-screen').classList.remove('hidden');
+                return;
+            }
+
+            engine.player.anim++;
+
+            // Render
+            ctx.fillStyle = country.c;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.save();
+            ctx.translate(-engine.cameraX, 0);
+            ctx.fillStyle = "#1b5e20";
+            ctx.fillRect(engine.cameraX, canvas.height - 60, canvas.width + engine.cameraX, 60);
+            
+            engine.obstacles.forEach(o => {
+                ctx.fillStyle = o.type === 'CAIXA' ? "#5d4037" : "#b71c1c";
+                ctx.fillRect(o.x, o.y, o.w, o.h);
+            });
+
+            engine.bulls.forEach(b => {
+                ctx.fillStyle = "#3e2723";
+                ctx.fillRect(b.x, b.y, b.w, b.h);
+                ctx.fillStyle = "white"; ctx.fillRect(b.x - 18, b.y + 12, 22, 14);
+            });
+
+            ctx.fillStyle = "#263238";
+            ctx.fillRect(engine.worldWidth - 750, canvas.height - 600, 500, 540);
+            ctx.fillStyle = "#b71c1c";
+            ctx.fillRect(engine.enemy.x, canvas.height - 140, 60, 80);
+            drawNinja(engine.player.x, engine.player.y, engine.player.anim, engine.moveInput);
+            ctx.restore();
+
+            requestAnimationFrame(update);
+        }
+
+        // Eventos de Toque
+        window.addEventListener('touchstart', (e) => {
+            const t = e.touches[0];
+            if (t.clientX > window.innerWidth / 2) {
+                if (engine.player.grounded) {
+                    engine.player.vy = engine.player.jump;
+                    engine.player.grounded = false;
+                }
+            }
+        });
+
+        window.addEventListener('touchmove', (e) => {
+            const t = e.touches[0];
+            if (t.clientX < window.innerWidth / 2) {
+                const joyCenterX = 90; 
+                const dx = t.clientX - joyCenterX;
+                const clampedX = Math.min(50, Math.max(-50, dx));
+                engine.moveInput = clampedX / 50;
+                document.getElementById('joystick-knob').style.transform = `translateX(${clampedX}px)`;
+            }
+        });
+
+        window.addEventListener('touchend', (e) => {
+            engine.moveInput = 0;
+            document.getElementById('joystick-knob').style.transform = `translateX(0px)`;
+        });
+
+        // Botões
+        document.getElementById('start-btn').onclick = () => {
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('hud').classList.remove('hidden');
+            gameState.isRunning = true;
+            initLevel();
+            update();
+        };
+
+        document.getElementById('next-btn').onclick = () => {
+            document.getElementById('win-screen').classList.add('hidden');
+            gameState.countryIdx = Math.floor(Math.random() * countries.length);
+            gameState.level++;
+            gameState.enemySpeed += 0.8;
+            gameState.isRunning = true;
+            initLevel();
+            update();
+        };
+
+        window.onresize = () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        };
+    </script>
+</body>
+</html>
